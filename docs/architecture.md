@@ -1,179 +1,161 @@
 # Architecture
 
-This document explains the system as a connected workflow across three repositories.
+This repository is the overview layer for a three-repository outreach workflow.
 
-## Scope
+Pipeline:
 
-The system is split into three responsibilities:
+`lead-finder -> demo-generator -> human review -> playwright-automation`
 
-1. lead discovery and data preparation
-2. landing page or demo generation
-3. browser-based outreach automation
+## Purpose
 
-The key architectural point is that each stage produces structured output for the next stage instead of passing unstructured manual notes.
+The system is split into focused repositories so each stage stays understandable and independently runnable:
 
-## High-Level Data Flow
+1. discover and score candidate businesses
+2. generate a tailored demo page or outreach asset
+3. automate repetitive browser-side outreach steps after review
+
+The architectural point is simple: each stage produces structured output for the next stage instead of relying on manual copy-paste or untracked notes.
+
+## High-Level Flow
 
 ```text
 Search queries / source lists
     -> lead-finder
-    -> normalized lead records (CSV / JSON)
+    -> normalized lead records
     -> demo-generator
-    -> generated demo or landing page assets
+    -> generated page or outreach asset
+    -> human review
     -> playwright-automation
-    -> execution logs, screenshots, and status records
+    -> logs, screenshots, and status records
 ```
 
 ## Repository Roles
 
 ### 1. `lead-finder`
 
-Purpose:
-Collect target company data and convert it into a clean machine-readable format.
+Repository:
+`https://github.com/kimotostudio/lead-finder`
 
-Typical responsibilities:
+Recommended entry points:
 
-- receive search keywords, target segments, or source URLs
-- fetch or parse candidate lead records
-- normalize fields such as company name, website, contact page, region, and notes
-- remove duplicates or low-quality records
-- export CSV or JSON for downstream use
+- `web_app/app.py` for the main UI flow
+- `tools/run_fukuoka_city_search.py` for the clearest current batch flow
 
-Primary output:
+Responsibility:
 
-- `leads.csv`
-- `leads.json`
+- collect candidate businesses
+- filter weak matches and low-quality domains
+- score website weakness and small-business fit
+- export reviewable CSV data for downstream use
+
+Typical output:
+
+- normalized lead CSVs
+- scored lead rows with website/contact metadata
 
 ### 2. `demo-generator`
 
-Purpose:
-Turn lead or company context into a usable outreach asset such as a personalized landing page.
+Repository:
+`https://github.com/kimotostudio/demo-generator`
 
-Typical responsibilities:
+Recommended entry points:
 
-- accept a lead record or company profile as input
-- build a content payload from structured lead data
-- optionally use AI for draft copy or page content generation
-- inject content into an HTML template or site generator flow
-- export a previewable page or static bundle
+- `auto_generate.py` for the main operational generation path
+- `generate.py` for the simpler TSV-based sample path
 
-Primary output:
+Responsibility:
+
+- accept approved leads or worklog rows
+- apply existing HTML templates and image assets
+- generate a tailored page or demo asset for outreach
+- write generation logs for review
+
+Typical output:
 
 - generated HTML pages
-- asset folders
-- preview URLs or local build output
+- output folders per template
+- `generation_log.csv`
 
 ### 3. `playwright-automation`
 
-Purpose:
-Automate repetitive browser actions after the lead and demo asset have been prepared and reviewed.
+Repository:
+`https://github.com/kimotostudio/playwright-automation`
 
-Typical responsibilities:
+Recommended entry points:
 
-- load the approved target record and outreach payload
-- open contact pages or outreach forms
-- fill known fields and attach approved links or message content
-- submit or dry-run the workflow depending on configuration
-- record logs, screenshots, and success or failure status
+- `src/main.py` for the main automation runner
+- `src/staff_review_app.py` for the local review dashboard
+- `src/prefill_only.py` for no-submit prefill runs
 
-Primary output:
+Responsibility:
 
-- execution logs
+- open reviewed target pages and forms
+- prefill fields or run semi-automated outreach flows
+- capture screenshots and logs
+- keep execution reviewable instead of fully opaque
+
+Typical output:
+
 - screenshots
-- run summaries
-- status CSV or JSON
+- review queue CSVs
+- result logs and summaries
 
-## Script-Level Responsibility Map
+## Data Handoffs
 
-The exact filenames were not available in this workspace, so this section is described by script responsibility rather than hardcoded file names.
+### From `lead-finder` to `demo-generator`
 
-### `lead-finder` script types
-
-- collection script: gathers raw lead candidates from queries or source lists
-- parsing script: extracts the fields needed for outreach
-- normalization script: standardizes fields and output schema
-- export script: writes clean CSV or JSON for downstream use
-
-### `demo-generator` script types
-
-- input loader: reads lead data or company context
-- prompt/content builder: converts lead context into page-ready content
-- template renderer: generates the actual landing page files
-- preview/build script: outputs a page for review before use
-
-### `playwright-automation` script types
-
-- runner script: starts the browser automation job
-- selector/form logic: maps approved data to page fields
-- logging module: records run status, errors, and output
-- screenshot or trace module: captures evidence of what happened in the browser
-
-## Where Automation Happens
-
-Automation is used in three different ways:
-
-### Data automation
-
-`lead-finder` reduces manual prospect research by collecting and structuring lead information.
-
-### Content automation
-
-`demo-generator` reduces manual page setup by turning structured company context into a reusable page output.
-
-### Browser automation
-
-`playwright-automation` reduces repetitive submission work by automating browser-side actions with Playwright.
-
-## Where AI Is Used
-
-AI should be presented as a focused subsystem, not as vague branding.
-
-Recommended framing:
-
-- AI is used in `demo-generator` when generating first-draft copy, adapting page sections, or structuring page content from lead context.
-- AI may also be used upstream for lead enrichment, classification, or scoring if that exists in your implementation.
-- Playwright itself is not "AI." It is deterministic browser automation and should be described that way.
-
-That distinction matters because recruiters will trust the system more when AI and automation are described precisely.
-
-## Example Data Contract
-
-An example handoff from `lead-finder` to `demo-generator`:
+Minimum useful record shape:
 
 ```json
 {
   "company_name": "Example Corp",
   "website": "https://example.com",
   "contact_page": "https://example.com/contact",
-  "industry": "B2B SaaS",
-  "location": "Tokyo, Japan",
-  "notes": "Potential fit for personalized sales demo"
+  "industry": "Local service business",
+  "location": "Fukuoka, Japan",
+  "notes": "Potential fit for tailored demo page"
 }
 ```
 
-An example handoff from `demo-generator` to `playwright-automation`:
+### From `demo-generator` to `playwright-automation`
+
+Minimum useful handoff:
 
 ```json
 {
   "company_name": "Example Corp",
   "contact_page": "https://example.com/contact",
   "demo_url": "https://demo.example.com/example-corp",
-  "outreach_message": "Short approved message with relevant link"
+  "message_context": "Approved outreach payload"
 }
 ```
 
-## Operational Guardrails
+In practice, the handoff is file-based and operational rather than a formal API contract.
 
-- keep a human review step before any live outreach
-- redact sensitive data in screenshots and public examples
-- store logs so runs can be audited later
-- avoid publishing private lead data in GitHub screenshots
-- separate demo or test mode from live submission mode
+## Where AI Is Used
+
+AI should be described precisely.
+
+- In `lead-finder`, AI may be used for relevance filtering or verification when enabled.
+- In `demo-generator`, AI may support content or structure generation where that exists in the implementation.
+- `playwright-automation` is primarily deterministic browser automation, not an AI system.
+
+That distinction matters for credibility.
+
+## Review and Safety Points
+
+The workflow is designed around visible checkpoints.
+
+- leads should be reviewed before asset generation or live use
+- generated pages should be checked before outreach
+- browser automation should keep screenshots and logs
+- semi-automated or no-submit modes are important for safe operation
+- sensitive lead data and screenshots should be redacted before public sharing
 
 ## Portfolio Positioning
 
-The strongest hiring narrative is:
+The strongest accurate framing is:
 
-"I designed a modular automation workflow where structured lead data flows into generated web assets and then into controlled browser automation."
+"I built a modular workflow where structured lead discovery feeds tailored web assets, which then feed controlled browser automation."
 
-That is much stronger than presenting the repos as unrelated scripts.
+That is stronger and more credible than presenting the repos as unrelated scripts or calling everything AI.
